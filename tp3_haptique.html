@@ -1,749 +1,336 @@
 
 <!DOCTYPE html>
 <html lang="fr">
-
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-
 <title>TP3 - Haptique et audio spatial</title>
 
 <style>
-
-* {
-  box-sizing: border-box;
-}
-
 body {
-  font-family: system-ui, sans-serif;
-  margin: 14px;
-  font-size: 17px;
-  background: #f5f7fa;
-  color: #263238;
+    font-family: system-ui, sans-serif;
+    margin: 14px;
+    font-size: 18px;
 }
 
 h2 {
-  margin-top: 28px;
-  border-bottom: 2px solid #ddd;
-  padding-bottom: 8px;
+    margin-top: 26px;
 }
 
 button {
-  font-size: 16px;
-  padding: 12px 16px;
-  margin: 4px 4px 4px 0;
-  border-radius: 8px;
-  border: 0;
-  background: #1565c0;
-  color: #fff;
-  cursor: pointer;
+    font-size: 19px;
+    padding: 12px 16px;
+    margin: 4px 4px 4px 0;
+    border-radius: 8px;
+    border: 0;
+    background: #1565c0;
+    color: #fff;
+    cursor: pointer;
 }
 
 button.sec {
-  background: #546e7a;
+    background: #546e7a;
 }
 
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-input[type=range] {
-  width: 100%;
-  margin: 10px 0;
+input[type="range"] {
+    width: 100%;
 }
 
 #flash {
-  width: 100%;
-  height: 70px;
-  background: #ddd;
-  border-radius: 8px;
-  margin: 12px 0;
-  transition: background 0.05s;
+    width: 100%;
+    height: 60px;
+    background: #ddd;
+    border-radius: 8px;
+    margin: 8px 0;
+    transition: background 0.1s;
 }
 
 pre {
-  background: #eceff1;
-  padding: 12px;
-  border-radius: 8px;
-  font-size: 14px;
-  white-space: pre-wrap;
-}
-
-.carte {
-  background: white;
-  padding: 14px;
-  margin: 12px 0;
-  border: 1px solid #ddd;
-  border-radius: 10px;
-}
-
-.valeur {
-  font-size: 24px;
-  font-weight: bold;
-  color: #1565c0;
+    background: #eceff1;
+    padding: 10px;
+    border-radius: 8px;
+    font-size: 15px;
+    white-space: pre-wrap;
 }
 
 #support {
-  padding: 12px;
-  background: #e3f2fd;
-  border-radius: 8px;
+    padding: 10px;
+    background: #e3f2fd;
+    border-radius: 8px;
 }
-
 </style>
 </head>
 
 <body>
 
 <h1>Haptique et audio spatial</h1>
+<p id="support"></p>
 
-<p id="support">Vérification des capacités de votre appareil...</p>
-
-<!-- ===================================
-     A. VIBRATIONS
-=================================== -->
+<!-- ============ A. Vibrations ============ -->
 
 <h2>A. Motifs de vibration</h2>
 
-<div class="carte">
+<button data-v="30">Tic (30 ms)</button>
+<button data-v="40,60,40">Validation</button>
+<button data-v="200,100,200,100,200">Alerte</button>
+<button data-v="15,30,25,30,40,30,60">Rampe</button>
 
-  <p>Testez différents motifs haptiques :</p>
+<p>
+Collision : vitesse <b id="vit">1.5</b> m/s
+<input type="range" id="vitesse" min="0.2" max="3" step="0.1" value="1.5">
+<button id="bColl">Heurter</button>
+</p>
 
-  <button data-v="30">
-    Tic (30 ms)
-  </button>
+<!-- ============ B. Audio spatial ============ -->
 
-  <button data-v="40,60,40">
-    Validation
-  </button>
+<h2>B. Audio spatial (mettez des écouteurs)</h2>
 
-  <button data-v="200,100,200,100,200">
-    Alerte
-  </button>
+<p>
+Azimut de la source :
+<b id="azVal">0</b>°
+(-90 = gauche, 0 = devant, +90 = droite)
+</p>
 
-  <button data-v="15,30,25,30,40,30,60">
-    Rampe
-  </button>
+<input type="range" id="az" min="-90" max="90" step="5" value="0">
 
-</div>
+<button id="bSon">Jouer le son</button>
 
-<div class="carte">
+<h3>Jeu de localisation</h3>
 
-  <h3>Simulation de collision</h3>
+<p>Fermez les yeux : un son est joué, devinez sa direction.</p>
 
-  <p>
-    Vitesse :
-    <b id="vit">1.5</b> m/s
-  </p>
+<button id="bJeu">Nouveau son mystère</button>
+<button class="sec" data-rep="-60">Gauche</button>
+<button class="sec" data-rep="0">Devant</button>
+<button class="sec" data-rep="60">Droite</button>
 
-  <input
-    type="range"
-    id="vitesse"
-    min="0.2"
-    max="3"
-    step="0.1"
-    value="1.5">
+<pre id="scoreJeu">Score : 0 / 0</pre>
 
-  <button id="bColl">
-    Simuler une collision
-  </button>
-
-  <p>
-    Intensité estimée :
-    <b id="intensite">50 %</b>
-  </p>
-
-</div>
-
-<!-- ===================================
-     B. AUDIO SPATIAL
-=================================== -->
-
-<h2>B. Audio spatial 3D</h2>
-
-<div class="carte">
-
-  <p>
-    Utilisez des écouteurs pour une meilleure expérience.
-  </p>
-
-  <p>
-    Azimut de la source :
-    <b id="azVal">0</b>°
-  </p>
-
-  <input
-    type="range"
-    id="az"
-    min="-90"
-    max="90"
-    step="5"
-    value="0">
-
-  <p>
-    <button id="bSon">
-      Jouer le son
-    </button>
-  </p>
-
-  <p>
-    <button class="sec" data-az="-90">Extrême gauche</button>
-    <button class="sec" data-az="-45">Gauche</button>
-    <button class="sec" data-az="0">Devant</button>
-    <button class="sec" data-az="45">Droite</button>
-    <button class="sec" data-az="90">Extrême droite</button>
-  </p>
-
-</div>
-
-<!-- ===================================
-     JEU DE LOCALISATION
-=================================== -->
-
-<h2>Jeu de localisation sonore</h2>
-
-<div class="carte">
-
-  <p>
-    Fermez les yeux. Écoutez le son et devinez sa direction.
-  </p>
-
-  <button id="bJeu">
-    Nouveau son mystère
-  </button>
-
-  <p>Votre réponse :</p>
-
-  <button class="sec" data-rep="-60">Gauche</button>
-  <button class="sec" data-rep="0">Devant</button>
-  <button class="sec" data-rep="60">Droite</button>
-
-  <div class="valeur" id="scoreJeu">
-    Score : 0 / 0
-  </div>
-
-  <p id="feedback"></p>
-
-</div>
-
-<!-- ===================================
-     C. SYNCHRONISATION
-=================================== -->
+<!-- ============ C. Synchronisation ============ -->
 
 <h2>C. Synchronisation son / vibration / image</h2>
 
-<div class="carte">
+<p>
+Décalage de la vibration :
+<b id="dec">0</b> ms après le son
+</p>
 
-  <p>
-    Décalage de la vibration :
-    <b id="dec">0</b> ms après le son
-  </p>
+<input type="range" id="decalage" min="0" max="300" step="10" value="0">
 
-  <input
-    type="range"
-    id="decalage"
-    min="0"
-    max="300"
-    step="10"
-    value="0">
+<button id="bSync">Déclencher</button>
 
-  <button id="bSync">
-    Déclencher la synchronisation
-  </button>
+<div id="flash"></div>
 
-  <div id="flash"></div>
-
-  <p id="syncInfo">
-    En attente du test.
-  </p>
-
-  <p>
-    Notez à partir de quel décalage vous percevez
-    deux événements distincts.
-  </p>
-
-</div>
-
-<!-- ===================================
-     STATISTIQUES
-=================================== -->
-
-<h2>Statistiques</h2>
-
-<div class="carte">
-
-  <p>
-    Tests de localisation :
-    <b id="totalTests">0</b>
-  </p>
-
-  <p>
-    Réponses correctes :
-    <b id="totalBons">0</b>
-  </p>
-
-  <p>
-    Précision :
-    <b id="precision">0 %</b>
-  </p>
-
-  <button class="sec" id="reset">
-    Réinitialiser
-  </button>
-
-</div>
+<p>Notez à partir de quel décalage vous percevez "deux événements".</p>
 
 <script>
 
-/* ==========================================
-   1. UTILITAIRES
-========================================== */
-
 const $ = id => document.getElementById(id);
 
-function flash(couleur, duree = 150) {
+/* ---------- Vérification du support ---------- */
 
-  $('flash').style.background = couleur;
+const vibrationDisponible = "vibrate" in navigator;
 
-  setTimeout(() => {
+$("support").textContent = vibrationDisponible
+    ? "Vibration : disponible sur ce téléphone."
+    : "Vibration : NON disponible sur cet appareil (iPhone / Safari notamment). On utilise un flash visuel comme substitution.";
 
-    $('flash').style.background = '#ddd';
+/* ---------- A. Vibrations ---------- */
 
-  }, duree);
+function flashVisuel(couleur = "#ffb300") {
+    $("flash").style.background = couleur;
 
+    setTimeout(() => {
+        $("flash").style.background = "#ddd";
+    }, 150);
 }
-
-/* ==========================================
-   2. DÉTECTION DES CAPACITÉS
-========================================== */
-
-const vibrationDisponible =
-  typeof navigator.vibrate === 'function';
-
-const audioDisponible =
-  !!(window.AudioContext || window.webkitAudioContext);
-
-$('support').textContent =
-
-  'Vibration : ' +
-  (vibrationDisponible ? 'Disponible.' : 'Non disponible.') +
-
-  ' Audio spatial : ' +
-  (audioDisponible ? 'Disponible.' : 'Non disponible.') +
-
-  ' Solution de secours : retour visuel.';
-
-/* ==========================================
-   3. A. VIBRATIONS
-========================================== */
 
 function vibrer(motif) {
-
-  const pattern = Array.isArray(motif)
-    ? motif
-    : [motif];
-
-  if (vibrationDisponible) {
-
-    try {
-
-      const success = navigator.vibrate(pattern);
-
-      if (success) return;
-
-    } catch (error) {
-
-      console.warn('Vibration impossible :', error);
-
+    if (vibrationDisponible) {
+        navigator.vibrate(motif);
+    } else {
+        flashVisuel();
     }
-
-  }
-
-  // Substitution visuelle
-  flash('#ffb300', 180);
-
 }
 
-document.querySelectorAll('[data-v]').forEach(button => {
-
-  button.addEventListener('click', () => {
-
-    const motif = button.dataset.v
-      .split(',')
-      .map(Number);
-
-    vibrer(motif);
-
-  });
-
+// Motifs de vibration
+document.querySelectorAll("[data-v]").forEach(button => {
+    button.addEventListener("click", () => {
+        const motif = button.dataset.v.split(",").map(Number);
+        vibrer(motif);
+    });
 });
 
-/* ==========================================
-   4. SIMULATION DE COLLISION
-========================================== */
-
-$('vitesse').addEventListener('input', e => {
-
-  $('vit').textContent = e.target.value;
-
+// Vitesse de collision
+$("vitesse").addEventListener("input", e => {
+    $("vit").textContent = e.target.value;
 });
 
-$('bColl').addEventListener('click', () => {
+// Simulation d'une collision
+$("bColl").addEventListener("click", () => {
+    const v = parseFloat($("vitesse").value);
+    const amplitude = Math.min(1, v / 3);
 
-  const vitesse = Number($('vitesse').value);
+    const duree = Math.round(15 + 85 * amplitude);
 
-  const amplitude = Math.min(1, vitesse / 3);
-
-  const duree = Math.round(15 + 85 * amplitude);
-
-  $('intensite').textContent =
-    Math.round(amplitude * 100) + ' %';
-
-  vibrer(duree);
-
+    vibrer(duree);
 });
 
-/*
- Important :
- L'API Vibration ne permet pas de régler
- directement l'amplitude physique.
- Ici, on simule l'intensité en faisant varier
- la durée de vibration.
-*/
-
-/* ==========================================
-   5. B. AUDIO SPATIAL
-========================================== */
+/* ---------- B. Audio spatial ---------- */
 
 let ctx = null;
 
 function audio() {
+    if (!ctx) {
+        const AudioContextClass =
+            window.AudioContext || window.webkitAudioContext;
 
-  if (!audioDisponible) {
+        if (!AudioContextClass) {
+            alert("Web Audio API non disponible sur ce navigateur.");
+            return null;
+        }
 
-    throw new Error('Web Audio API indisponible.');
+        ctx = new AudioContextClass();
+    }
 
-  }
+    if (ctx.state === "suspended") {
+        ctx.resume();
+    }
 
-  if (!ctx) {
-
-    ctx = new (
-      window.AudioContext ||
-      window.webkitAudioContext
-    )();
-
-  }
-
-  if (ctx.state === 'suspended') {
-
-    ctx.resume();
-
-  }
-
-  return ctx;
-
+    return ctx;
 }
-
-/* ==========================================
-   6. CRÉATION DU SON SPATIAL
-========================================== */
 
 function jouerSon(azimutDeg) {
 
-  const c = audio();
+    const c = audio();
 
-  const panner = c.createPanner();
+    if (!c) return;
 
-  panner.panningModel = 'HRTF';
+    const panner = c.createPanner();
 
-  panner.distanceModel = 'inverse';
+    panner.panningModel = "HRTF";
+    panner.distanceModel = "inverse";
 
-  panner.refDistance = 1;
+    const a = azimutDeg * Math.PI / 180;
+    const d = 2;
 
-  panner.maxDistance = 10;
+    // Position de la source sonore
+    panner.positionX.value = d * Math.sin(a);
+    panner.positionY.value = 0;
+    panner.positionZ.value = -d * Math.cos(a);
 
-  panner.rolloffFactor = 1;
+    const osc = c.createOscillator();
+    const gain = c.createGain();
 
-  const angle = azimutDeg * Math.PI / 180;
+    osc.type = "sawtooth";
+    osc.frequency.value = 330;
 
-  const distance = 2;
+    gain.gain.setValueAtTime(0.0001, c.currentTime);
 
-  // Position de la source sonore
-  panner.positionX.value =
-    distance * Math.sin(angle);
+    gain.gain.exponentialRampToValueAtTime(
+        0.25,
+        c.currentTime + 0.02
+    );
 
-  panner.positionY.value = 0;
+    gain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        c.currentTime + 0.6
+    );
 
-  panner.positionZ.value =
-    -distance * Math.cos(angle);
+    osc.connect(gain);
+    gain.connect(panner);
+    panner.connect(c.destination);
 
-  const osc = c.createOscillator();
-
-  const gain = c.createGain();
-
-  osc.type = 'sawtooth';
-
-  osc.frequency.value = 330;
-
-  const maintenant = c.currentTime;
-
-  gain.gain.setValueAtTime(
-    0.0001,
-    maintenant
-  );
-
-  gain.gain.exponentialRampToValueAtTime(
-    0.20,
-    maintenant + 0.03
-  );
-
-  gain.gain.exponentialRampToValueAtTime(
-    0.0001,
-    maintenant + 0.6
-  );
-
-  osc.connect(gain);
-
-  gain.connect(panner);
-
-  panner.connect(c.destination);
-
-  osc.start(maintenant);
-
-  osc.stop(maintenant + 0.65);
-
+    osc.start();
+    osc.stop(c.currentTime + 0.65);
 }
 
-/* ==========================================
-   7. CONTRÔLE DE L'AZIMUT
-========================================== */
-
-$('az').addEventListener('input', e => {
-
-  $('azVal').textContent = e.target.value;
-
+// Modification de l'azimut
+$("az").addEventListener("input", e => {
+    $("azVal").textContent = e.target.value;
 });
 
-$('bSon').addEventListener('click', () => {
-
-  try {
-
-    jouerSon(Number($('az').value));
-
-  } catch (error) {
-
-    $('feedback').textContent = error.message;
-
-  }
-
+// Jouer le son selon l'azimut sélectionné
+$("bSon").addEventListener("click", () => {
+    jouerSon(parseFloat($("az").value));
 });
 
-document.querySelectorAll('[data-az]').forEach(button => {
-
-  button.addEventListener('click', () => {
-
-    const azimut = Number(button.dataset.az);
-
-    $('az').value = azimut;
-
-    $('azVal').textContent = azimut;
-
-    try {
-
-      jouerSon(azimut);
-
-    } catch (error) {
-
-      $('feedback').textContent = error.message;
-
-    }
-
-  });
-
-});
-
-/* ==========================================
-   8. JEU DE LOCALISATION
-========================================== */
+/* ---------- Jeu de localisation ---------- */
 
 let mystere = null;
-
 let essais = 0;
-
 let bons = 0;
 
-let jeuEnCours = false;
+$("bJeu").addEventListener("click", () => {
 
-const DIRECTIONS = [-60, 0, 60];
+    const directions = [-60, 0, 60];
 
-function nomDirection(azimut) {
-
-  if (azimut < 0) return 'gauche';
-
-  if (azimut > 0) return 'droite';
-
-  return 'devant';
-
-}
-
-$('bJeu').addEventListener('click', () => {
-
-  try {
-
-    mystere = DIRECTIONS[
-      Math.floor(Math.random() * DIRECTIONS.length)
+    mystere = directions[
+        Math.floor(Math.random() * directions.length)
     ];
 
-    jeuEnCours = true;
-
-    $('feedback').textContent =
-      'Écoutez le son et choisissez une direction.';
-
     jouerSon(mystere);
+});
 
-  } catch (error) {
+// Vérification de la réponse
+document.querySelectorAll("[data-rep]").forEach(button => {
 
-    mystere = null;
+    button.addEventListener("click", () => {
 
-    jeuEnCours = false;
+        if (mystere === null) {
+            alert("Cliquez d'abord sur Nouveau son mystère.");
+            return;
+        }
 
-    $('feedback').textContent = error.message;
+        const reponse = parseInt(button.dataset.rep);
 
-  }
+        essais++;
+
+        const correct = reponse === mystere;
+
+        if (correct) {
+            bons++;
+        }
+
+        let direction = mystere < 0
+            ? "à gauche"
+            : mystere > 0
+                ? "à droite"
+                : "devant";
+
+        $("scoreJeu").textContent =
+            "Score : " + bons + " / " + essais +
+            (correct
+                ? "\n(juste)"
+                : " (c'était " + direction + ")");
+
+        mystere = null;
+    });
 
 });
 
-/* ==========================================
-   9. VALIDATION DES RÉPONSES
-========================================== */
+/* ---------- C. Synchronisation ---------- */
 
-document.querySelectorAll('[data-rep]').forEach(button => {
-
-  button.addEventListener('click', () => {
-
-    if (!jeuEnCours || mystere === null) {
-
-      $('feedback').textContent =
-        'Lancez un nouveau son mystère.';
-
-      return;
-
-    }
-
-    const reponse = Number(button.dataset.rep);
-
-    essais++;
-
-    const correct = reponse === mystere;
-
-    if (correct) {
-
-      bons++;
-
-      $('feedback').textContent = 'Bonne réponse !';
-
-    } else {
-
-      $('feedback').textContent =
-        'Mauvaise réponse. Le son était à ' +
-        nomDirection(mystere) + '.';
-
-    }
-
-    $('scoreJeu').textContent =
-      'Score : ' + bons + ' / ' + essais;
-
-    $('totalTests').textContent = essais;
-
-    $('totalBons').textContent = bons;
-
-    $('precision').textContent =
-      Math.round((bons / essais) * 100) + ' %';
-
-    mystere = null;
-
-    jeuEnCours = false;
-
-  });
-
+// Affichage du décalage
+$("decalage").addEventListener("input", e => {
+    $("dec").textContent = e.target.value;
 });
 
-/* ==========================================
-   10. C. SYNCHRONISATION
-========================================== */
+// Déclenchement son / image / vibration
+$("bSync").addEventListener("click", () => {
 
-$('decalage').addEventListener('input', e => {
+    const dec = parseInt($("decalage").value);
 
-  $('dec').textContent = e.target.value;
-
-});
-
-let syncTimer = null;
-
-$('bSync').addEventListener('click', () => {
-
-  const decalage = Number($('decalage').value);
-
-  clearTimeout(syncTimer);
-
-  $('syncInfo').textContent =
-    'Test en cours : son et flash immédiats, vibration après ' +
-    decalage + ' ms.';
-
-  // Son à T0
-  try {
-
+    // t = 0 : son
     jouerSon(0);
 
-  } catch (error) {
+    // t = 0 : image
+    flashVisuel("#00c853");
 
-    $('syncInfo').textContent = error.message;
-
-  }
-
-  // Flash à T0
-  flash('#00c853', 200);
-
-  // Vibration à T0 + décalage
-  syncTimer = setTimeout(() => {
-
-    vibrer(60);
-
-    $('syncInfo').textContent =
-      'Test déclenché avec un décalage de ' +
-      decalage + ' ms.';
-
-  }, decalage);
-
-});
-
-/* ==========================================
-   11. RÉINITIALISATION
-========================================== */
-
-$('reset').addEventListener('click', () => {
-
-  essais = 0;
-
-  bons = 0;
-
-  mystere = null;
-
-  jeuEnCours = false;
-
-  clearTimeout(syncTimer);
-
-  $('scoreJeu').textContent = 'Score : 0 / 0';
-
-  $('totalTests').textContent = '0';
-
-  $('totalBons').textContent = '0';
-
-  $('precision').textContent = '0 %';
-
-  $('feedback').textContent = '';
-
-  $('syncInfo').textContent = 'En attente du test.';
+    // t = dec : vibration
+    setTimeout(() => {
+        vibrer(60);
+    }, dec);
 
 });
 
