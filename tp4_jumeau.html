@@ -1,1 +1,373 @@
 
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>TP4 - Jumeau numérique en AR</title>
+
+    <!-- A-Frame -->
+    <script src="https://cdn.jsdelivr.net/npm/aframe@1.7.1/dist/aframe-v1.7.1.min.js"></script>
+
+    <!-- AR.js -->
+    <script src="https://cdn.jsdelivr.net/npm/@ar-js-org/ar.js@3.4.8/aframe/build/aframe-ar.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: system-ui, sans-serif;
+        }
+
+        #bandeau {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 100000;
+            pointer-events: none;
+            padding: 8px 12px;
+            font-size: 16px;
+            font-weight: 600;
+            color: white;
+            background: rgba(0, 0, 0, 0.7);
+            text-align: center;
+        }
+
+        #commandes {
+            position: fixed;
+            bottom: 10px;
+            left: 0;
+            right: 0;
+            z-index: 100000;
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+            flex-wrap: wrap;
+            padding: 0 8px;
+        }
+
+        #commandes button {
+            font-size: 14px;
+            padding: 12px 14px;
+            border-radius: 10px;
+            border: none;
+            background: #1565c0;
+            color: white;
+            cursor: pointer;
+        }
+
+        #commandes button:active {
+            transform: scale(0.96);
+        }
+
+        #bPanne {
+            background: #e53935 !important;
+        }
+
+        #bReset {
+            background: #43a047 !important;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="bandeau">
+        Pointez la caméra vers le marqueur Hiro.
+    </div>
+
+    <div id="commandes">
+        <button id="bPanne">Simuler une panne</button>
+        <button id="bReseau">Couper le réseau</button>
+        <button id="bReset">Remise à zéro</button>
+    </div>
+
+    <a-scene
+        embedded
+        vr-mode-ui="enabled: false"
+        renderer="logarithmicDepthBuffer: true;"
+        arjs="trackingMethod: best; sourceType: webcam; debugUIEnabled: false;"
+    >
+
+        <a-marker
+            id="marqueur"
+            preset="hiro"
+            emitevents="true"
+        >
+
+            <!-- MACHINE 3D -->
+            <a-box
+                id="machine"
+                position="0 0.3 0"
+                width="0.8"
+                height="0.6"
+                depth="0.8"
+                color="#607d8b"
+            ></a-box>
+
+            <!-- JAUGE DE TEMPERATURE -->
+            <a-box
+                id="jauge"
+                position="0.55 0.3 0"
+                width="0.12"
+                height="0.6"
+                depth="0.12"
+                color="#43a047"
+            ></a-box>
+
+            <!-- MESURE -->
+            <a-text
+                id="mesure"
+                position="0 0.95 0"
+                rotation="-30 0 0"
+                align="center"
+                width="2.2"
+                color="#ffffff"
+                value="--"
+            ></a-text>
+
+        </a-marker>
+
+        <a-entity camera></a-entity>
+
+    </a-scene>
+
+    <script>
+
+        /* =========================================
+           1. COUCHE DONNÉES : CAPTEUR SIMULÉ
+        ========================================= */
+
+        const etat = {
+            t0: performance.now(),
+
+            panne: false,
+            reseauCoupe: false,
+
+            temperature: 60,
+            derniereMaj: performance.now(),
+
+            tPanne: null,
+            marqueurVisible: false
+        };
+
+        function lireCapteur() {
+
+            const t = (performance.now() - etat.t0) / 1000;
+
+            // Température normale + bruit
+            let T = 60 + 4 * Math.sin(t / 6)
+                + (Math.random() - 0.5) * 1.2;
+
+            // Augmentation de température en cas de panne
+            if (etat.panne) {
+                const dureePanne = t - etat.tPanne;
+                T += Math.min(50, dureePanne) * 0.9;
+            }
+
+            return T;
+        }
+
+        // Simulation des mesures toutes les 500 ms
+        const intervalCapteur = setInterval(() => {
+
+            if (etat.reseauCoupe) return;
+
+            etat.temperature = lireCapteur();
+
+            etat.derniereMaj = performance.now();
+
+        }, 500);
+
+
+        /* =========================================
+           2. COUCHE MÉTIER : RÈGLES D'ALERTE
+        ========================================= */
+
+        function niveau(T) {
+
+            if (T >= 100) {
+                return 'critique';
+            }
+
+            if (T >= 85) {
+                return 'alerte';
+            }
+
+            return 'normal';
+        }
+
+        const COULEURS = {
+            normal: '#43a047',
+            alerte: '#fb8c00',
+            critique: '#e53935',
+            perimee: '#9e9e9e'
+        };
+
+
+        /* =========================================
+           3. COUCHE EXPÉRIENCE : AFFICHAGE AR
+        ========================================= */
+
+        const jauge = document.getElementById('jauge');
+        const mesure = document.getElementById('mesure');
+        const bandeau = document.getElementById('bandeau');
+
+        function rafraichir() {
+
+            const age = (performance.now() - etat.derniereMaj) / 1000;
+
+            // Vérifier si les données sont périmées
+            const perimee = age > 3;
+
+            const n = perimee
+                ? 'perimee'
+                : niveau(etat.temperature);
+
+            // Calcul de la hauteur de la jauge
+            const h = Math.max(
+                0.05,
+                Math.min(1, (etat.temperature - 40) / 80)
+            ) * 0.6;
+
+            jauge.setAttribute('height', h);
+
+            jauge.setAttribute('position', {
+                x: 0.55,
+                y: h / 2,
+                z: 0
+            });
+
+            // Changement de couleur
+            jauge.setAttribute('color', COULEURS[n]);
+
+            mesure.setAttribute('color', COULEURS[n]);
+
+            // Affichage de la température
+            let texte =
+                etat.temperature.toFixed(1) + ' °C\n';
+
+            if (perimee) {
+
+                texte += 'DONNEE PERIMEE (' +
+                    age.toFixed(0) + ' s)';
+
+            } else {
+
+                texte += 'maj il y a ' +
+                    age.toFixed(1) + ' s';
+
+                if (n === 'alerte') {
+                    texte += '\nALERTE';
+                }
+
+                if (n === 'critique') {
+                    texte += '\nCRITIQUE - ARRET CONSEILLE';
+                }
+            }
+
+            mesure.setAttribute('value', texte);
+
+            // Informations sur le réseau
+            if (etat.reseauCoupe) {
+                bandeau.textContent =
+                    'RESEAU COUPE - Derniere mesure : ' +
+                    age.toFixed(1) + ' s';
+            }
+        }
+
+        setInterval(rafraichir, 200);
+
+
+        /* =========================================
+           4. ALIGNEMENT AR : MARQUEUR HIRO
+        ========================================= */
+
+        const marqueur = document.getElementById('marqueur');
+
+        marqueur.addEventListener('markerFound', () => {
+
+            etat.marqueurVisible = true;
+
+            bandeau.textContent =
+                'Marqueur detecte : jumeau numerique actif.';
+
+        });
+
+        marqueur.addEventListener('markerLost', () => {
+
+            etat.marqueurVisible = false;
+
+            bandeau.textContent =
+                'Alignement perdu : annotations masquees.';
+
+        });
+
+
+        /* =========================================
+           5. COMMANDES DE TEST
+        ========================================= */
+
+        // Simuler une panne
+        document.getElementById('bPanne').onclick = () => {
+
+            if (etat.panne) return;
+
+            etat.panne = true;
+
+            etat.tPanne =
+                (performance.now() - etat.t0) / 1000;
+
+            bandeau.textContent =
+                'PANNE SIMULEE - Temperature en augmentation.';
+
+        };
+
+
+        // Couper / rétablir le réseau
+        document.getElementById('bReseau').onclick = (e) => {
+
+            etat.reseauCoupe = !etat.reseauCoupe;
+
+            e.target.textContent = etat.reseauCoupe
+                ? 'Retablir le reseau'
+                : 'Couper le reseau';
+
+            bandeau.textContent = etat.reseauCoupe
+                ? 'RESEAU COUPE - Aucune nouvelle mesure.'
+                : 'Reseau retabli - Reception des mesures.';
+
+        };
+
+
+        // Remise à zéro
+        document.getElementById('bReset').onclick = () => {
+
+            etat.panne = false;
+            etat.reseauCoupe = false;
+
+            etat.tPanne = null;
+
+            etat.t0 = performance.now();
+
+            etat.temperature = 60;
+
+            etat.derniereMaj = performance.now();
+
+            document.getElementById('bReseau').textContent =
+                'Couper le reseau';
+
+            bandeau.textContent = etat.marqueurVisible
+                ? 'Marqueur detecte : jumeau numerique actif.'
+                : 'Pointez la camera vers le marqueur Hiro.';
+
+            rafraichir();
+
+        };
+
+    </script>
+
+</body>
+</html>
