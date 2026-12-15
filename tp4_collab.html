@@ -1,1 +1,835 @@
 
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>TP4 - Collaboration XR à 2 smartphones</title>
+
+<!-- A-Frame -->
+<script src="https://cdn.jsdelivr.net/npm/aframe@1.7.1/dist/aframe-v1.7.1.min.js"></script>
+
+<!-- PeerJS -->
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    overflow: hidden;
+    font-family: system-ui, sans-serif;
+}
+
+#ui {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1000;
+    padding: 12px;
+    background: rgba(0,0,0,.8);
+    color: #fff;
+    font: 15px system-ui, sans-serif;
+}
+
+#ui button,
+#commandes button {
+    font-size: 15px;
+    padding: 10px 12px;
+    margin: 3px;
+    border-radius: 8px;
+    border: 0;
+    background: #1565c0;
+    color: #fff;
+    cursor: pointer;
+}
+
+#ui input {
+    font-size: 15px;
+    padding: 9px;
+    width: 130px;
+    border-radius: 6px;
+    border: none;
+}
+
+#commandes {
+    position: fixed;
+    bottom: 10px;
+    left: 0;
+    right: 0;
+    z-index: 1000;
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 5px;
+}
+
+#commandes button {
+    font-size: 16px;
+    padding: 12px 14px;
+    background: #455a64;
+}
+
+#bPrendre {
+    background: #00897b !important;
+}
+
+#bLiberer {
+    background: #c62828 !important;
+}
+
+#bTourner {
+    background: #6a1b9a !important;
+}
+
+#etat {
+    margin-bottom: 8px;
+    font-weight: bold;
+}
+
+#latence {
+    display: inline-block;
+    margin-left: 5px;
+    color: #80cbc4;
+}
+
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+</style>
+</head>
+
+<body>
+
+<!-- ==============================
+     INTERFACE DE CONNEXION
+================================== -->
+
+<div id="ui">
+
+    <div id="etat">
+        Choisissez : créer ou rejoindre une session.
+    </div>
+
+    <button id="bCreer">
+        Créer une session
+    </button>
+
+    <input
+        id="idRejoindre"
+        placeholder="Code session"
+        autocomplete="off"
+    >
+
+    <button id="bRejoindre">
+        Rejoindre
+    </button>
+
+    <button id="bPing" disabled>
+        Mesurer la latence
+    </button>
+
+    <span id="latence"></span>
+
+</div>
+
+
+<!-- ==============================
+     COMMANDES COLLABORATIVES
+================================== -->
+
+<div id="commandes">
+
+    <button id="bPrendre">
+        Prendre l'objet
+    </button>
+
+    <button data-c="#e53935">
+        Rouge
+    </button>
+
+    <button data-c="#43a047">
+        Vert
+    </button>
+
+    <button data-c="#1e88e5">
+        Bleu
+    </button>
+
+    <button id="bTourner">
+        Tourner 45°
+    </button>
+
+    <button id="bLiberer">
+        Libérer
+    </button>
+
+</div>
+
+
+<!-- ==============================
+     SCENE 3D A-FRAME
+================================== -->
+
+<a-scene vr-mode-ui="enabled: false">
+
+    <!-- Environnement -->
+    <a-sky color="#26323f"></a-sky>
+
+    <!-- Sol -->
+    <a-plane
+        rotation="-90 0 0"
+        width="8"
+        height="8"
+        color="#37474f"
+    ></a-plane>
+
+    <!-- Objet partagé -->
+    <a-box
+        id="objet"
+        class="cible"
+        position="0 1 -2"
+        width="0.6"
+        height="0.6"
+        depth="0.6"
+        color="#e53935"
+    ></a-box>
+
+    <!-- Propriétaire -->
+    <a-text
+        id="proprio"
+        value="Libre"
+        position="0 1.6 -2"
+        align="center"
+        width="2"
+        color="#ffffff"
+    ></a-text>
+
+    <!-- Caméra -->
+    <a-entity
+        camera
+        position="0 1.6 0"
+        look-controls
+    >
+
+        <!-- Curseur pour sélectionner l'objet -->
+        <a-entity
+            cursor="rayOrigin: mouse; fuse: false"
+            raycaster="objects: .cible; far: 5"
+            position="0 0 -1"
+            geometry="primitive: ring; radiusInner: 0.012; radiusOuter: 0.02"
+            material="color: #ffffff; shader: flat"
+        ></a-entity>
+
+    </a-entity>
+
+</a-scene>
+
+
+<script>
+
+/* ==========================================
+   1. CONFIGURATION
+========================================== */
+
+const $ = id => document.getElementById(id);
+
+const params = new URLSearchParams(location.search);
+
+const OPTIONS = params.get('host')
+    ? {
+        host: params.get('host'),
+        port: Number(params.get('port')) || 9000,
+        path: '/',
+        secure: params.get('secure') === 'true'
+    }
+    : {};
+
+let peer = null;
+let conn = null;
+
+let role = null;
+let moi = null;
+
+let sessionCode = null;
+
+const COULEURS_AUTORISEES = [
+    '#e53935',
+    '#43a047',
+    '#1e88e5'
+];
+
+
+/* ==========================================
+   2. ETAT OFFICIEL PARTAGE
+========================================== */
+
+const etat = {
+    proprietaire: null,
+    couleur: '#e53935',
+    rotY: 0
+};
+
+
+/* ==========================================
+   3. INTERFACE
+========================================== */
+
+function dire(message) {
+    $('etat').textContent = message;
+}
+
+function connecterInterface(connected) {
+    $('bPing').disabled = !connected;
+    $('bPrendre').disabled = !connected;
+    $('bLiberer').disabled = !connected;
+    $('bTourner').disabled = !connected;
+
+    document.querySelectorAll('[data-c]').forEach(button => {
+        button.disabled = !connected;
+    });
+}
+
+function envoyer(message) {
+
+    if (conn && conn.open) {
+        conn.send(message);
+        return true;
+    }
+
+    dire('Aucune connexion active.');
+
+    return false;
+}
+
+
+/* ==========================================
+   4. AFFICHAGE DE LA SCENE 3D
+========================================== */
+
+function afficher() {
+
+    const objet = $('objet');
+
+    objet.setAttribute('color', etat.couleur);
+
+    objet.setAttribute('rotation', {
+        x: 0,
+        y: etat.rotY,
+        z: 0
+    });
+
+    const proprietaire = etat.proprietaire;
+
+    let texte = 'Libre';
+
+    if (proprietaire === moi) {
+        texte = 'Contrôlé par VOUS';
+    }
+    else if (proprietaire !== null) {
+        texte = 'Contrôlé par l autre';
+    }
+
+    $('proprio').setAttribute('value', texte);
+
+}
+
+
+/* ==========================================
+   5. SYNCHRONISATION DE L'ETAT
+========================================== */
+
+function diffuserEtat() {
+
+    if (role === 'hote') {
+
+        envoyer({
+            type: 'etat',
+            etat: { ...etat }
+        });
+
+    }
+
+}
+
+
+/* ==========================================
+   6. REGLES METIER : COTE HOTE
+========================================== */
+
+function appliquer(qui, message) {
+
+    if (!message || typeof message !== 'object') {
+        return false;
+    }
+
+    if (message.type === 'prendre') {
+
+        // L'objet est libre
+        if (etat.proprietaire === null) {
+
+            etat.proprietaire = qui;
+
+        }
+        else if (etat.proprietaire !== qui) {
+
+            dire('Refus : objet déjà contrôlé par l autre.');
+
+            return false;
+
+        }
+
+    }
+
+    else if (message.type === 'liberer') {
+
+        // Seul le propriétaire peut libérer
+        if (etat.proprietaire !== qui) {
+
+            dire('Refus : vous ne possédez pas cet objet.');
+
+            return false;
+
+        }
+
+        etat.proprietaire = null;
+
+    }
+
+    else if (message.type === 'cmd') {
+
+        // Vérification de propriété
+        if (etat.proprietaire !== qui) {
+
+            dire('Refus : prenez l objet avant de le modifier.');
+
+            return false;
+
+        }
+
+        // Modification de couleur
+        if (message.couleur !== undefined) {
+
+            if (!COULEURS_AUTORISEES.includes(message.couleur)) {
+                return false;
+            }
+
+            etat.couleur = message.couleur;
+
+        }
+
+        // Modification de rotation
+        if (message.rotY !== undefined) {
+
+            if (
+                typeof message.rotY !== 'number' ||
+                !Number.isFinite(message.rotY)
+            ) {
+                return false;
+            }
+
+            etat.rotY = ((message.rotY % 360) + 360) % 360;
+
+        }
+
+    }
+
+    else {
+
+        return false;
+
+    }
+
+    // Mise à jour locale
+    afficher();
+
+    // Diffusion du nouvel état
+    diffuserEtat();
+
+    return true;
+
+}
+
+
+/* ==========================================
+   7. ACTIONS UTILISATEUR
+========================================== */
+
+function demander(message) {
+
+    if (!conn || !conn.open) {
+
+        dire('Connectez-vous avant de modifier l objet.');
+
+        return;
+
+    }
+
+    if (role === 'hote') {
+
+        appliquer('hote', message);
+
+    }
+    else {
+
+        envoyer(message);
+
+    }
+
+}
+
+
+/* Prendre l'objet */
+
+$('bPrendre').onclick = () => {
+
+    demander({
+        type: 'prendre'
+    });
+
+};
+
+
+/* Changer la couleur */
+
+document.querySelectorAll('[data-c]').forEach(button => {
+
+    button.onclick = () => {
+
+        demander({
+            type: 'cmd',
+            couleur: button.dataset.c
+        });
+
+    };
+
+});
+
+
+/* Tourner l'objet */
+
+$('bTourner').onclick = () => {
+
+    demander({
+        type: 'cmd',
+        rotY: (etat.rotY + 45) % 360
+    });
+
+};
+
+
+/* Libérer l'objet */
+
+$('bLiberer').onclick = () => {
+
+    demander({
+        type: 'liberer'
+    });
+
+};
+
+
+/* Sélectionner directement l'objet 3D */
+
+$('objet').addEventListener('click', () => {
+
+    demander({
+        type: 'prendre'
+    });
+
+});
+
+
+/* ==========================================
+   8. COMMUNICATION PEERJS
+========================================== */
+
+function brancher(c) {
+
+    conn = c;
+
+    c.on('open', () => {
+
+        dire(
+            'Connecté : ' +
+            (role === 'hote' ? 'Hôte' : 'Client') +
+            ' | Session : ' + sessionCode
+        );
+
+        connecterInterface(true);
+
+        // L'hôte envoie son état officiel
+        if (role === 'hote') {
+
+            c.send({
+                type: 'etat',
+                etat: { ...etat }
+            });
+
+        }
+
+    });
+
+
+    /* Réception des messages */
+
+    c.on('data', message => {
+
+        if (!message || typeof message !== 'object') {
+            return;
+        }
+
+        // Ping reçu
+        if (message.type === 'ping') {
+
+            c.send({
+                type: 'pong',
+                t: message.t
+            });
+
+            return;
+
+        }
+
+        // Pong reçu
+        if (message.type === 'pong') {
+
+            $('latence').textContent =
+                'Aller-retour : ' +
+                Math.round(performance.now() - message.t) +
+                ' ms';
+
+            return;
+
+        }
+
+        // L'hôte applique les demandes du client
+        if (role === 'hote') {
+
+            appliquer('client', message);
+
+            return;
+
+        }
+
+        // Le client reçoit l'état officiel
+        if (
+            role === 'client' &&
+            message.type === 'etat' &&
+            message.etat
+        ) {
+
+            const nouveau = message.etat;
+
+            if (
+                ![null, 'hote', 'client'].includes(nouveau.proprietaire) ||
+                !COULEURS_AUTORISEES.includes(nouveau.couleur) ||
+                typeof nouveau.rotY !== 'number' ||
+                !Number.isFinite(nouveau.rotY)
+            ) {
+                return;
+            }
+
+            etat.proprietaire = nouveau.proprietaire;
+            etat.couleur = nouveau.couleur;
+            etat.rotY = nouveau.rotY;
+
+            afficher();
+
+        }
+
+    });
+
+
+    /* Déconnexion */
+
+    c.on('close', () => {
+
+        connecterInterface(false);
+
+        conn = null;
+
+        $('latence').textContent = '';
+
+        if (role === 'hote') {
+
+            // Libérer automatiquement l'objet si le client part
+            if (etat.proprietaire === 'client') {
+
+                etat.proprietaire = null;
+
+                afficher();
+
+            }
+
+            dire('Client déconnecté. Objet disponible.');
+
+        }
+        else {
+
+            dire('Connexion perdue. Reconnectez-vous.');
+
+        }
+
+    });
+
+
+    c.on('error', error => {
+
+        console.error(error);
+
+        dire('Erreur de connexion : ' + error.type);
+
+    });
+
+}
+
+
+/* ==========================================
+   9. CREER UNE SESSION : HOTE
+========================================== */
+
+$('bCreer').onclick = () => {
+
+    if (peer) return;
+
+    role = 'hote';
+    moi = 'hote';
+
+    connecterInterface(false);
+
+    dire('Création de la session...');
+
+    // Génération du code de session
+    const code =
+        'xr' + Math.random().toString(36).slice(2, 8);
+
+    peer = new Peer(code, OPTIONS);
+
+    peer.on('open', id => {
+
+        sessionCode = id;
+
+        dire('Session créée ! Code à partager : ' + id);
+
+    });
+
+
+    // Accepter un seul client
+    peer.on('connection', c => {
+
+        if (conn && conn.open) {
+
+            c.close();
+
+            return;
+
+        }
+
+        brancher(c);
+
+    });
+
+
+    peer.on('error', error => {
+
+        console.error(error);
+
+        dire('Erreur réseau : ' + error.type);
+
+    });
+
+};
+
+
+/* ==========================================
+   10. REJOINDRE UNE SESSION : CLIENT
+========================================== */
+
+$('bRejoindre').onclick = () => {
+
+    if (peer) return;
+
+    const code = $('idRejoindre').value.trim();
+
+    if (!code) {
+
+        dire('Veuillez saisir un code de session.');
+
+        return;
+
+    }
+
+    role = 'client';
+    moi = 'client';
+
+    connecterInterface(false);
+
+    dire('Connexion à la session...');
+
+    sessionCode = code;
+
+    peer = new Peer(OPTIONS);
+
+    peer.on('open', () => {
+
+        const connexion = peer.connect(code);
+
+        brancher(connexion);
+
+    });
+
+
+    peer.on('error', error => {
+
+        console.error(error);
+
+        dire('Erreur réseau : ' + error.type);
+
+    });
+
+};
+
+
+/* ==========================================
+   11. MESURER LA LATENCE
+========================================== */
+
+$('bPing').onclick = () => {
+
+    if (!conn || !conn.open) {
+
+        dire('Aucune connexion active.');
+
+        return;
+
+    }
+
+    envoyer({
+        type: 'ping',
+        t: performance.now()
+    });
+
+    $('latence').textContent = 'Mesure en cours...';
+
+};
+
+
+/* ==========================================
+   12. INITIALISATION
+========================================== */
+
+connecterInterface(false);
+
+afficher();
+
+</script>
+
+</body>
+</html>
