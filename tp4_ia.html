@@ -1,1 +1,681 @@
 
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>TP4 - IA dans une application XR</title>
+
+    <!-- TensorFlow.js -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+
+    <!-- COCO-SSD -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: system-ui, sans-serif;
+            background: #111;
+            color: #fff;
+        }
+
+        #zone {
+            position: relative;
+            width: 100%;
+            max-width: 640px;
+            min-height: 200px;
+            margin: 0 auto;
+            background: #000;
+            overflow: hidden;
+        }
+
+        video, canvas {
+            width: 100%;
+            display: block;
+        }
+
+        video {
+            height: auto;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+        }
+
+        #panneau {
+            max-width: 640px;
+            margin: auto;
+            padding: 15px;
+            font-size: 16px;
+        }
+
+        button {
+            font-size: 16px;
+            padding: 10px 16px;
+            border-radius: 8px;
+            border: 0;
+            background: #1565c0;
+            color: #fff;
+            margin: 5px 3px 5px 0;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        select {
+            font-size: 16px;
+            padding: 7px;
+            margin: 5px;
+        }
+
+        input[type="range"] {
+            width: 100%;
+        }
+
+        #verdict {
+            font-size: 22px;
+            font-weight: bold;
+            margin: 12px 0;
+        }
+
+        .info {
+            margin: 12px 0;
+            color: #bbb;
+        }
+
+        #confirmer {
+            background: #f57c00;
+            display: none;
+        }
+
+        #stop {
+            background: #c62828;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ZONE CAMERA -->
+    <div id="zone">
+
+        <video
+            id="video"
+            playsinline
+            muted
+            autoplay
+        ></video>
+
+        <canvas id="dessin"></canvas>
+
+    </div>
+
+    <!-- PANNEAU DE CONTROLE -->
+    <div id="panneau">
+
+        <button id="start">
+            Démarrer (caméra arrière)
+        </button>
+
+        <button id="stop" disabled>
+            Arrêter la caméra
+        </button>
+
+        <div id="statut" class="info">
+            En attente.
+        </div>
+
+        <div id="verdict">
+            -
+        </div>
+
+        <button id="confirmer">
+            Je confirme (validation humaine)
+        </button>
+
+        <hr>
+
+        <!-- OBJET A DETECTER -->
+        <label>
+            Objet à vérifier :
+
+            <select id="cible">
+                <option value="cell phone">Téléphone</option>
+                <option value="bottle">Bouteille</option>
+                <option value="cup">Tasse</option>
+                <option value="laptop">Ordinateur</option>
+                <option value="book">Livre</option>
+                <option value="person">Personne</option>
+            </select>
+        </label>
+
+        <br><br>
+
+        <!-- SEUIL DE CONFIANCE -->
+        <label>
+            Seuil de confiance :
+            <b id="vSeuil">0.60</b>
+
+            <input
+                type="range"
+                id="seuil"
+                min="0.3"
+                max="0.95"
+                step="0.05"
+                value="0.6"
+            >
+        </label>
+
+        <hr>
+
+        <!-- PERFORMANCES -->
+        <div>
+            Images/s :
+            <b id="fps">-</b>
+            |
+            Temps d'inférence :
+            <b id="ms">-</b> ms
+        </div>
+
+    </div>
+
+
+<script>
+
+/* ==========================================
+   1. LOGIQUE PURE : NIVEAU DE CONFIANCE
+========================================== */
+
+function niveauConfiance(score, seuil) {
+
+    if (score >= seuil) {
+        return 'sur';
+    }
+
+    if (score >= seuil - 0.2) {
+        return 'incertain';
+    }
+
+    return 'ignore';
+}
+
+
+/* ==========================================
+   2. LOGIQUE DE DECISION
+========================================== */
+
+function decider(historique) {
+
+    const derniers = historique.slice(-5);
+
+    if (
+        derniers.length === 5 &&
+        derniers.every(x => x === 'sur')
+    ) {
+        return 'VALIDE_AUTO';
+    }
+
+    if (
+        derniers.some(x => x === 'incertain')
+    ) {
+        return 'DEMANDER_HUMAIN';
+    }
+
+    return 'ATTENTE';
+}
+
+
+/* ==========================================
+   3. ELEMENTS HTML
+========================================== */
+
+const $ = id => document.getElementById(id);
+
+const video = $('video');
+const canvas = $('dessin');
+const ctx = canvas.getContext('2d');
+
+let modele = null;
+
+let historique = [];
+
+let humainOK = false;
+
+let derniereMesure = 0;
+
+let animationId = null;
+
+let cameraStream = null;
+
+let actif = false;
+
+let detectionEnCours = false;
+
+
+/* ==========================================
+   4. CONFIGURATION
+========================================== */
+
+// Changement du seuil
+$('seuil').addEventListener('input', e => {
+
+    $('vSeuil').textContent =
+        Number(e.target.value).toFixed(2);
+
+    reinitialiserDecision();
+
+});
+
+// Changement de l'objet cible
+$('cible').addEventListener('change', () => {
+
+    reinitialiserDecision();
+
+});
+
+// Réinitialisation de la décision
+function reinitialiserDecision() {
+
+    historique = [];
+
+    humainOK = false;
+
+    $('confirmer').style.display = 'none';
+
+    $('verdict').textContent = 'En attente de détection';
+
+    $('verdict').style.color = '#fff';
+
+}
+
+
+/* ==========================================
+   5. CHARGEMENT DU MODELE ET CAMERA
+========================================== */
+
+$('start').onclick = async () => {
+
+    if (actif) return;
+
+    try {
+
+        $('start').disabled = true;
+
+        $('statut').textContent =
+            'Chargement de TensorFlow.js...';
+
+        await tf.ready();
+
+        $('statut').textContent =
+            'Chargement du modèle COCO-SSD...';
+
+        modele = await cocoSsd.load();
+
+        $('statut').textContent =
+            'Demande d accès à la caméra...';
+
+        cameraStream =
+            await navigator.mediaDevices.getUserMedia({
+
+                video: {
+                    facingMode: {
+                        ideal: 'environment'
+                    },
+
+                    width: {
+                        ideal: 640
+                    },
+
+                    height: {
+                        ideal: 480
+                    }
+                },
+
+                audio: false
+
+            });
+
+        video.srcObject = cameraStream;
+
+        await video.play();
+
+        // Attendre que les dimensions soient disponibles
+        if (!video.videoWidth || !video.videoHeight) {
+
+            await new Promise(resolve => {
+
+                video.addEventListener(
+                    'loadedmetadata',
+                    resolve,
+                    { once: true }
+                );
+
+            });
+
+        }
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+        actif = true;
+
+        detectionEnCours = false;
+
+        derniereMesure = performance.now();
+
+        reinitialiserDecision();
+
+        $('start').disabled = true;
+        $('stop').disabled = false;
+
+        $('statut').textContent =
+            'Caméra active - Détection locale en cours.';
+
+        boucle();
+
+    } catch (e) {
+
+        console.error(e);
+
+        $('statut').textContent =
+            'Erreur : ' + e.message;
+
+        arreterCamera();
+
+        $('start').disabled = false;
+
+    }
+
+};
+
+
+/* ==========================================
+   6. BOUCLE DE DETECTION IA
+========================================== */
+
+async function boucle() {
+
+    if (!actif || detectionEnCours) return;
+
+    detectionEnCours = true;
+
+    try {
+
+        const t0 = performance.now();
+
+        // Détection des objets
+        const preds = await modele.detect(video);
+
+        const dt = performance.now() - t0;
+
+        const seuil = Number($('seuil').value);
+
+        const cible = $('cible').value;
+
+        ctx.clearRect(
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
+
+        ctx.lineWidth = 3;
+        ctx.font = '18px system-ui';
+
+        let niveauCible = 'ignore';
+
+        // Parcourir les objets détectés
+        preds.forEach(p => {
+
+            // Garder uniquement les objets sélectionnés
+            if (p.class !== cible) return;
+
+            const n = niveauConfiance(
+                p.score,
+                seuil
+            );
+
+            if (n === 'ignore') return;
+
+            const [x, y, w, h] = p.bbox;
+
+            // Couleur selon la confiance
+            const couleur =
+                n === 'sur'
+                    ? '#00e676'
+                    : '#ffab00';
+
+            ctx.strokeStyle = couleur;
+            ctx.fillStyle = couleur;
+
+            // Pointillés pour une détection incertaine
+            ctx.setLineDash(
+                n === 'sur'
+                    ? []
+                    : [8, 6]
+            );
+
+            // Dessiner le rectangle
+            ctx.strokeRect(x, y, w, h);
+
+            // Nom et score
+            const texte =
+                (n === 'sur' ? '' : '? ') +
+                p.class + ' ' +
+                Math.round(p.score * 100) + '%';
+
+            ctx.fillText(
+                texte,
+                x + 4,
+                Math.max(20, y - 8)
+            );
+
+            // Garder le meilleur niveau de détection
+            if (
+                n === 'sur' ||
+                (n === 'incertain' && niveauCible === 'ignore')
+            ) {
+                niveauCible = n;
+            }
+
+        });
+
+        ctx.setLineDash([]);
+
+        /* ==================================
+           7. HISTORIQUE DES DETECTIONS
+        ================================== */
+
+        historique.push(niveauCible);
+
+        if (historique.length > 30) {
+            historique.shift();
+        }
+
+        const decision = decider(historique);
+
+        const verdict = $('verdict');
+
+        const confirmer = $('confirmer');
+
+
+        /* ==================================
+           8. AFFICHAGE DU VERDICT
+        ================================== */
+
+        if (decision === 'VALIDE_AUTO') {
+
+            verdict.textContent =
+                'Étape validée (IA sûre)';
+
+            verdict.style.color = '#00e676';
+
+            confirmer.style.display = 'none';
+
+            humainOK = false;
+
+        }
+
+        else if (decision === 'DEMANDER_HUMAIN') {
+
+            confirmer.style.display = 'inline-block';
+
+            if (humainOK) {
+
+                verdict.textContent =
+                    'Validée par l humain';
+
+                verdict.style.color = '#00e676';
+
+            } else {
+
+                verdict.textContent =
+                    'Incertain : validation humaine requise';
+
+                verdict.style.color = '#ffab00';
+
+            }
+
+        }
+
+        else {
+
+            verdict.textContent =
+                'Objet "' + cible + '" non détecté';
+
+            verdict.style.color = '#fff';
+
+            confirmer.style.display = 'none';
+
+            humainOK = false;
+
+        }
+
+
+        /* ==================================
+           9. PERFORMANCES
+        ================================== */
+
+        $('ms').textContent = dt.toFixed(0);
+
+        const now = performance.now();
+
+        const delta = now - derniereMesure;
+
+        if (delta > 0) {
+
+            $('fps').textContent =
+                (1000 / delta).toFixed(1);
+
+        }
+
+        derniereMesure = now;
+
+    } catch (e) {
+
+        console.error(e);
+
+        $('statut').textContent =
+            'Erreur de détection : ' + e.message;
+
+        arreterCamera();
+
+        return;
+
+    } finally {
+
+        detectionEnCours = false;
+
+    }
+
+    if (actif) {
+
+        animationId = requestAnimationFrame(boucle);
+
+    }
+
+}
+
+
+/* ==========================================
+   10. VALIDATION HUMAINE
+========================================== */
+
+$('confirmer').onclick = () => {
+
+    humainOK = true;
+
+    $('verdict').textContent =
+        'Validée par l humain';
+
+    $('verdict').style.color = '#00e676';
+
+    $('confirmer').style.display = 'none';
+
+};
+
+
+/* ==========================================
+   11. ARRETER LA CAMERA
+========================================== */
+
+function arreterCamera() {
+
+    actif = false;
+
+    if (animationId !== null) {
+
+        cancelAnimationFrame(animationId);
+
+        animationId = null;
+
+    }
+
+    if (cameraStream) {
+
+        cameraStream.getTracks().forEach(track => {
+            track.stop();
+        });
+
+        cameraStream = null;
+
+    }
+
+    video.srcObject = null;
+
+    ctx.clearRect(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+
+    $('start').disabled = false;
+
+    $('stop').disabled = true;
+
+    $('statut').textContent =
+        'Caméra arrêtée.';
+
+}
+
+$('stop').onclick = arreterCamera;
+
+
+</script>
+
+</body>
+</html>
