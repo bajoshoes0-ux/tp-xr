@@ -3,7 +3,7 @@
 <html lang="fr">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 
     <title>TP4 - Jumeau numérique en AR</title>
 
@@ -14,11 +14,60 @@
     <script src="https://cdn.jsdelivr.net/npm/@ar-js-org/ar.js@3.4.8/aframe/build/aframe-ar.js"></script>
 
     <style>
-        body {
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
             margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
             overflow: hidden;
             font-family: system-ui, sans-serif;
+            background: #000;
         }
+
+        /* =====================================
+           CAMERA FIX : REMOVE UNWANTED ZOOM
+        ===================================== */
+
+        .arjs-video {
+            position: fixed !important;
+            top: 50% !important;
+            left: 50% !important;
+
+            width: 100vw !important;
+            height: 100vh !important;
+
+            object-fit: contain !important;
+            object-position: center center !important;
+
+            transform: translate(-50%, -50%) !important;
+            z-index: -2 !important;
+        }
+
+        /* AR scene */
+        a-scene {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            z-index: 1;
+        }
+
+        .a-canvas {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            z-index: 1 !important;
+        }
+
+        /* =====================================
+           TOP INFORMATION BAR
+        ===================================== */
 
         #bandeau {
             position: fixed;
@@ -26,35 +75,53 @@
             left: 0;
             right: 0;
             z-index: 100000;
+
             pointer-events: none;
-            padding: 8px 12px;
-            font-size: 16px;
+
+            padding: 12px;
+
+            font-size: 15px;
             font-weight: 600;
+
             color: white;
-            background: rgba(0, 0, 0, 0.7);
+            background: rgba(0, 0, 0, 0.75);
+
             text-align: center;
         }
 
+        /* =====================================
+           BUTTONS
+        ===================================== */
+
         #commandes {
             position: fixed;
-            bottom: 10px;
+            bottom: 15px;
             left: 0;
             right: 0;
+
             z-index: 100000;
+
             display: flex;
             gap: 8px;
+
             justify-content: center;
             flex-wrap: wrap;
+
             padding: 0 8px;
         }
 
         #commandes button {
             font-size: 14px;
+            font-weight: 600;
+
             padding: 12px 14px;
+
             border-radius: 10px;
             border: none;
+
             background: #1565c0;
             color: white;
+
             cursor: pointer;
         }
 
@@ -74,22 +141,38 @@
 
 <body>
 
+    <!-- STATUS -->
     <div id="bandeau">
         Pointez la caméra vers le marqueur Hiro.
     </div>
 
+    <!-- COMMANDS -->
     <div id="commandes">
         <button id="bPanne">Simuler une panne</button>
         <button id="bReseau">Couper le réseau</button>
         <button id="bReset">Remise à zéro</button>
     </div>
 
+    <!-- =====================================
+         AR SCENE
+    ====================================== -->
+
     <a-scene
         embedded
         vr-mode-ui="enabled: false"
         renderer="logarithmicDepthBuffer: true;"
-        arjs="trackingMethod: best; sourceType: webcam; debugUIEnabled: false;"
+        arjs="
+            trackingMethod: best;
+            sourceType: webcam;
+            sourceWidth: 640;
+            sourceHeight: 480;
+            displayWidth: 640;
+            displayHeight: 480;
+            debugUIEnabled: false;
+        "
     >
+
+        <!-- HIRO MARKER -->
 
         <a-marker
             id="marqueur"
@@ -98,6 +181,7 @@
         >
 
             <!-- MACHINE 3D -->
+
             <a-box
                 id="machine"
                 position="0 0.3 0"
@@ -107,7 +191,8 @@
                 color="#607d8b"
             ></a-box>
 
-            <!-- JAUGE DE TEMPERATURE -->
+            <!-- TEMPERATURE GAUGE -->
+
             <a-box
                 id="jauge"
                 position="0.55 0.3 0"
@@ -117,7 +202,8 @@
                 color="#43a047"
             ></a-box>
 
-            <!-- MESURE -->
+            <!-- TEMPERATURE TEXT -->
+
             <a-text
                 id="mesure"
                 position="0 0.95 0"
@@ -130,6 +216,8 @@
 
         </a-marker>
 
+        <!-- CAMERA -->
+
         <a-entity camera></a-entity>
 
     </a-scene>
@@ -137,10 +225,11 @@
     <script>
 
         /* =========================================
-           1. COUCHE DONNÉES : CAPTEUR SIMULÉ
+           1. DATA LAYER : SIMULATED SENSOR
         ========================================= */
 
         const etat = {
+
             t0: performance.now(),
 
             panne: false,
@@ -151,27 +240,38 @@
 
             tPanne: null,
             marqueurVisible: false
+
         };
+
+
+        // Simulated temperature sensor
 
         function lireCapteur() {
 
             const t = (performance.now() - etat.t0) / 1000;
 
-            // Température normale + bruit
-            let T = 60 + 4 * Math.sin(t / 6)
+            let T = 60
+                + 4 * Math.sin(t / 6)
                 + (Math.random() - 0.5) * 1.2;
 
-            // Augmentation de température en cas de panne
+            // Temperature increases during failure
+
             if (etat.panne) {
+
                 const dureePanne = t - etat.tPanne;
+
                 T += Math.min(50, dureePanne) * 0.9;
+
             }
 
             return T;
+
         }
 
-        // Simulation des mesures toutes les 500 ms
-        const intervalCapteur = setInterval(() => {
+
+        // Sensor updates every 500 ms
+
+        setInterval(() => {
 
             if (etat.reseauCoupe) return;
 
@@ -183,7 +283,7 @@
 
 
         /* =========================================
-           2. COUCHE MÉTIER : RÈGLES D'ALERTE
+           2. BUSINESS LAYER : ALERT RULES
         ========================================= */
 
         function niveau(T) {
@@ -197,57 +297,75 @@
             }
 
             return 'normal';
+
         }
 
+
         const COULEURS = {
+
             normal: '#43a047',
             alerte: '#fb8c00',
             critique: '#e53935',
             perimee: '#9e9e9e'
+
         };
 
 
         /* =========================================
-           3. COUCHE EXPÉRIENCE : AFFICHAGE AR
+           3. EXPERIENCE LAYER : AR DISPLAY
         ========================================= */
 
         const jauge = document.getElementById('jauge');
+
         const mesure = document.getElementById('mesure');
+
         const bandeau = document.getElementById('bandeau');
+
 
         function rafraichir() {
 
             const age = (performance.now() - etat.derniereMaj) / 1000;
 
-            // Vérifier si les données sont périmées
+            // Check stale data
+
             const perimee = age > 3;
 
             const n = perimee
                 ? 'perimee'
                 : niveau(etat.temperature);
 
-            // Calcul de la hauteur de la jauge
+
+            // Gauge height
+
             const h = Math.max(
                 0.05,
                 Math.min(1, (etat.temperature - 40) / 80)
             ) * 0.6;
 
+
             jauge.setAttribute('height', h);
 
             jauge.setAttribute('position', {
+
                 x: 0.55,
                 y: h / 2,
                 z: 0
+
             });
 
-            // Changement de couleur
+
+            // Gauge color
+
             jauge.setAttribute('color', COULEURS[n]);
 
             mesure.setAttribute('color', COULEURS[n]);
 
-            // Affichage de la température
+
+            // Temperature information
+
             let texte =
                 etat.temperature.toFixed(1) + ' °C\n';
+
 
             if (perimee) {
 
@@ -260,32 +378,45 @@
                     age.toFixed(1) + ' s';
 
                 if (n === 'alerte') {
+
                     texte += '\nALERTE';
+
                 }
 
                 if (n === 'critique') {
+
                     texte += '\nCRITIQUE - ARRET CONSEILLE';
+
                 }
+
             }
+
 
             mesure.setAttribute('value', texte);
 
-            // Informations sur le réseau
+
+            // Network status
+
             if (etat.reseauCoupe) {
+
                 bandeau.textContent =
                     'RESEAU COUPE - Derniere mesure : ' +
                     age.toFixed(1) + ' s';
+
             }
+
         }
+
 
         setInterval(rafraichir, 200);
 
 
         /* =========================================
-           4. ALIGNEMENT AR : MARQUEUR HIRO
+           4. AR TRACKING : HIRO MARKER
         ========================================= */
 
         const marqueur = document.getElementById('marqueur');
+
 
         marqueur.addEventListener('markerFound', () => {
 
@@ -295,6 +426,7 @@
                 'Marqueur detecte : jumeau numerique actif.';
 
         });
+
 
         marqueur.addEventListener('markerLost', () => {
 
@@ -307,10 +439,12 @@
 
 
         /* =========================================
-           5. COMMANDES DE TEST
+           5. TEST CONTROLS
         ========================================= */
 
-        // Simuler une panne
+
+        // Simulate machine failure
+
         document.getElementById('bPanne').onclick = () => {
 
             if (etat.panne) return;
@@ -326,7 +460,8 @@
         };
 
 
-        // Couper / rétablir le réseau
+        // Cut / restore network
+
         document.getElementById('bReseau').onclick = (e) => {
 
             etat.reseauCoupe = !etat.reseauCoupe;
@@ -335,6 +470,7 @@
                 ? 'Retablir le reseau'
                 : 'Couper le reseau';
 
+
             bandeau.textContent = etat.reseauCoupe
                 ? 'RESEAU COUPE - Aucune nouvelle mesure.'
                 : 'Reseau retabli - Reception des mesures.';
@@ -342,10 +478,12 @@
         };
 
 
-        // Remise à zéro
+        // Reset application
+
         document.getElementById('bReset').onclick = () => {
 
             etat.panne = false;
+
             etat.reseauCoupe = false;
 
             etat.tPanne = null;
@@ -356,12 +494,15 @@
 
             etat.derniereMaj = performance.now();
 
+
             document.getElementById('bReseau').textContent =
                 'Couper le reseau';
+
 
             bandeau.textContent = etat.marqueurVisible
                 ? 'Marqueur detecte : jumeau numerique actif.'
                 : 'Pointez la camera vers le marqueur Hiro.';
+
 
             rafraichir();
 
